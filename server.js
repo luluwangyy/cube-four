@@ -1,4 +1,4 @@
-// 立体四子棋 · 联机服务器
+// 立体五子棋 · 联机服务器
 // 同时提供静态网页（public/）和 WebSocket 实时对战（/ws）。
 // 启动：npm install && npm start   默认端口 3000，可用环境变量 PORT 修改。
 const http = require('http');
@@ -12,6 +12,7 @@ const PUB = path.join(__dirname, 'public');
 const MAX_ROOMS = 5000;
 const ROOM_TTL = 24 * 3600 * 1000; // 无人连接且 24 小时没动静的房间会被清理
 const N = 8;
+const WIN_LENGTH = 5;
 
 /* ---------- 静态文件 ---------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
@@ -44,7 +45,7 @@ function isWin(r, x, y, z, p) {
     let n = 1;
     for (let s = 1; inB(x + a * s, y + b * s, z + c * s) && r.board[idx(x + a * s, y + b * s, z + c * s)] === p; s++) n++;
     for (let s = 1; inB(x - a * s, y - b * s, z - c * s) && r.board[idx(x - a * s, y - b * s, z - c * s)] === p; s++) n++;
-    if (n >= 4) return true;
+    if (n >= WIN_LENGTH) return true;
   }
   return false;
 }
@@ -158,4 +159,4 @@ setInterval(() => { // 清理长时间无人的房间
   for (const [c, r] of rooms) if (!r.socks.size && now - r.touched > ROOM_TTL) rooms.delete(c);
 }, 10 * 60 * 1000);
 
-server.listen(PORT, () => console.log(`立体四子棋已启动： http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`立体五子棋已启动： http://localhost:${PORT}`));

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<meta name="description" content="8×8×8 立体四子棋，两人联机对战，任意方向连成四颗即胜。">
-<title>立体四子棋</title>
+<meta name="description" content="8×8×8 立体五子棋，两人联机对战，任意方向连成五颗即胜。">
+<title>立体五子棋</title>
 <style>
 :root{color-scheme:light dark;--bg:#ffffff;--bg2:#f5f5f7;--ink:#1d1d1f;--mute:#6e6e73;--sep:rgba(0,0,0,.08);--glass:rgba(255,255,255,.78);--ring:rgba(0,113,227,.35);--base:#e3e3e8;--grid:#a1a1a6;--accent:#0071e3;--red:#ff3b30;--blue:#0a84ff;--gold:#ff9f0a;--ok:#34c759}
 @media (prefers-color-scheme:dark){:root{--bg:#000000;--bg2:#1c1c1e;--ink:#f5f5f7;--mute:#98989d;--sep:rgba(255,255,255,.1);--glass:rgba(28,28,30,.78);--ring:rgba(41,151,255,.4);--base:#2c2c2e;--grid:#636366;--accent:#2997ff}}
@@ -88,7 +88,7 @@ details li{margin:4px 0}
 <body>
 <div class="app">
   <header>
-    <h1>立体四子棋<span>8 × 8 × 8</span></h1>
+    <h1>立体五子棋<span>8 × 8 × 8</span></h1>
     <div class="score" aria-label="比分"><i class="dot" style="background:var(--red)"></i><span id="sr">0</span><span style="color:var(--mute);font-weight:400">:</span><span id="sb">0</span><i class="dot" style="background:var(--blue)"></i><small id="sd">平局 0</small></div>
   </header>
 
@@ -132,7 +132,7 @@ details li{margin:4px 0}
       <div class="row"><button class="btn" id="undo">撤销</button><button class="btn" id="reset">新局</button><button class="btn" id="view">视角</button></div>
       <details><summary>规则</summary><ul>
         <li>轮流从上方投入棋子，落到柱子最底的空位。</li>
-        <li>任意方向连成 4 颗即胜：横、竖、前后、平面斜线、立体对角线，共 13 个方向。</li>
+        <li>任意方向连成 5 颗同色棋子即胜：横、竖、前后、平面斜线、立体对角线，共 13 个方向。</li>
         <li>512 格下满无人连成为平局。每局轮换先手。</li>
         <li>联机：一方创建房间，把链接发给朋友（微信里可直接点开），或让对方输入房间号。</li>
       </ul></details>
@@ -145,6 +145,7 @@ details li{margin:4px 0}
 <script>
 {
 const N=8, PC=['#ff3b30','#0a84ff'], NAMES=['红方','蓝方'], CV=['var(--red)','var(--blue)'];
+const WIN_LENGTH=5;
 const $=id=>document.getElementById(id);
 const DIRS=[];
 for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const f=a||b||c;if(f>0)DIRS.push([a,b,c]);}
@@ -157,13 +158,13 @@ const myTurn=()=>!online()||(net.open&&!!net.st&&net.seat===cur());
 const flat=()=>S.moves.map(([x,z])=>x*8+z);
 function clearBoard(){board=[...Array(N)].map(()=>[...Array(N)].map(()=>Array(N).fill(-1)));heights=[...Array(N)].map(()=>Array(N).fill(0));over=null;}
 function inB(x,y,z){return x>=0&&y>=0&&z>=0&&x<N&&y<N&&z<N;}
-function findWin(x,y,z){
+function findWin(x,y,z,length=WIN_LENGTH){
   const p=board[x][y][z];
   for(const [dx,dy,dz] of DIRS){
     const cells=[[x,y,z]];
     for(let s=1;inB(x+dx*s,y+dy*s,z+dz*s)&&board[x+dx*s][y+dy*s][z+dz*s]===p;s++)cells.push([x+dx*s,y+dy*s,z+dz*s]);
     for(let s=1;inB(x-dx*s,y-dy*s,z-dz*s)&&board[x-dx*s][y-dy*s][z-dz*s]===p;s++)cells.unshift([x-dx*s,y-dy*s,z-dz*s]);
-    if(cells.length>=4)return cells;
+    if(cells.length>=length)return cells;
   }
   return null;
 }
@@ -376,7 +377,7 @@ try{if(window.THREE)G=make3D();else throw 0;}catch(e){G=null;$('stage').insertAd
 
 /* ---------- 本地存储（只是方便：刷新不丢本地棋局、记住昵称） ---------- */
 const store={get(k){try{return localStorage.getItem(k);}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}}};
-function saveLocal(){store.set('c4-local',JSON.stringify({moves:flat(),score:S.score,starter:S.starter}));}
+function saveLocal(){store.set('c4-local',JSON.stringify({moves:flat(),score:S.score,starter:S.starter,winLength:WIN_LENGTH}));}
 function randId(){const a=new Uint8Array(12);(window.crypto||{}).getRandomValues?crypto.getRandomValues(a):a.forEach((_,i)=>a[i]=Math.random()*256);return 'p'+[...a].map(b=>b.toString(16).padStart(2,'0')).join('');}
 net.pid=store.get('c4-pid')||randId();store.set('c4-pid',net.pid);
 net.name=store.get('c4-name')||'';$('nick').value=net.name;
@@ -446,14 +447,14 @@ function enter(code){
   try{history.replaceState(null,'','#room-'+code);}catch(e){}
   const link=location.origin+location.pathname+'#room-'+code;
   $('rcode').textContent=code;$('link').value=link;
-  document.title='立体四子棋 · 房间 '+code;
+  document.title='立体五子棋 · 房间 '+code;
   setMode('room');lnote('');
 }
 function leave(toLocal){
   if(net.code)send({t:'leave'});
   net.code=null;net.st=null;net.seat=-1;net.want=null;
   try{history.replaceState(null,'',location.pathname);}catch(e){}
-  document.title='立体四子棋';
+  document.title='立体五子棋';
   const sv=net.saved||{moves:[],score:[0,0,0],starter:0};net.saved=null;
   S.starter=sv.starter;S.score=sv.score;replay(sv.moves);hover=null;sync();
   setMode(toLocal?'local':'lobby');
@@ -484,7 +485,21 @@ $('copy').onclick=async()=>{
 };
 
 /* ---------- 启动 ---------- */
-try{const d=JSON.parse(store.get('c4-local')||'null');if(d&&Array.isArray(d.moves)){S.score=Array.isArray(d.score)?d.score:[0,0,0];S.starter=d.starter?1:0;replay(d.moves);}else clearBoard();}catch(e){clearBoard();}
+try{
+  const d=JSON.parse(store.get('c4-local')||'null');
+  if(d&&Array.isArray(d.moves)){
+    S.score=Array.isArray(d.score)?d.score:[0,0,0];S.starter=d.starter?1:0;replay(d.moves);
+    // 旧存档若以四连结束，保留棋盘并撤回这局按旧规则计入的一分。
+    if(d.winLength===undefined&&!over&&S.moves.length){
+      const [x,z]=S.moves[S.moves.length-1], y=heights[x][z]-1;
+      if(findWin(x,y,z,4)){
+        const p=board[x][y][z];
+        S.score[p]=Math.max(0,S.score[p]-1);
+      }
+      saveLocal();
+    }
+  }else clearBoard();
+}catch(e){clearBoard();}
 setMode('local');sync();
 const hm=(location.hash||'').match(/^#room-([A-Za-z0-9]{4})$/);
 if(hm){net.want=hm[1].toUpperCase();setMode('lobby');lnote('正在加入房间 '+net.want+'…');connect();}
