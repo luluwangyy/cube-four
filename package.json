@@ -1,0 +1,16 @@
+{
+  "name": "cube-four",
+  "version": "1.0.0",
+  "description": "8×8×8 立体四子棋，网页版，支持联机对战",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
