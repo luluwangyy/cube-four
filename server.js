@@ -11,11 +11,8 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const MAX_ROOMS = 5000;
 const ROOM_TTL = 24 * 3600 * 1000; // 无人连接且 24 小时没动静的房间会被清理
-const WIDTH = 4;
 const HEIGHT = 10;
-const COLUMN_COUNT = WIDTH * WIDTH;
-const CELL_COUNT = COLUMN_COUNT * HEIGHT;
-const WIN_LENGTH = 4;
+const DEFAULT_WIDTH = 4;
 
 /* ---------- 静态文件 ---------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
@@ -39,28 +36,31 @@ const server = http.createServer((req, res) => {
 /* ---------- 棋局逻辑（服务器是裁判，客户端只能请求落子） ---------- */
 const DIRS = [];
 for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const f = a || b || c; if (f > 0) DIRS.push([a, b, c]); }
-const idx = (x, y, z) => (x * WIDTH + z) * HEIGHT + y;
-const inB = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < WIDTH && y < HEIGHT && z < WIDTH;
+const idx = (width, x, y, z) => (x * width + z) * HEIGHT + y;
+const inB = (width, x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < width && y < HEIGHT && z < width;
 const turnOf = r => (r.starter + r.moves.length) % 2;
 
 function isWin(r, x, y, z, p) {
+  const { width, board } = r;
   for (const [a, b, c] of DIRS) {
     let n = 1;
-    for (let s = 1; inB(x + a * s, y + b * s, z + c * s) && r.board[idx(x + a * s, y + b * s, z + c * s)] === p; s++) n++;
-    for (let s = 1; inB(x - a * s, y - b * s, z - c * s) && r.board[idx(x - a * s, y - b * s, z - c * s)] === p; s++) n++;
-    if (n >= WIN_LENGTH) return true;
+    for (let s = 1; inB(width, x + a * s, y + b * s, z + c * s) && board[idx(width, x + a * s, y + b * s, z + c * s)] === p; s++) n++;
+    for (let s = 1; inB(width, x - a * s, y - b * s, z - c * s) && board[idx(width, x - a * s, y - b * s, z - c * s)] === p; s++) n++;
+    if (n >= width) return true;
   }
   return false;
 }
 function play(r, v) {
-  const x = Math.floor(v / WIDTH), z = v % WIDTH, y = r.h[v], p = turnOf(r);
-  r.board[idx(x, y, z)] = p; r.h[v]++; r.moves.push(v);
+  const { width } = r;
+  const x = Math.floor(v / width), z = v % width, y = r.h[v], p = turnOf(r);
+  r.board[idx(width, x, y, z)] = p; r.h[v]++; r.moves.push(v);
   if (isWin(r, x, y, z, p)) r.over = p;
-  else if (r.moves.length === CELL_COUNT) r.over = -1;
+  else if (r.moves.length === r.board.length) r.over = -1;
 }
 function rebuild(r) {
   const ms = r.moves;
-  r.board = new Int8Array(CELL_COUNT).fill(-1); r.h = new Uint8Array(COLUMN_COUNT); r.over = null; r.moves = [];
+  const columns = r.width * r.width;
+  r.board = new Int8Array(columns * HEIGHT).fill(-1); r.h = new Uint8Array(columns); r.over = null; r.moves = [];
   for (const v of ms) play(r, v);
 }
 
@@ -73,14 +73,14 @@ function genCode() {
     if (!rooms.has(c)) return c;
   }
 }
-function newRoom() {
-  const r = { code: genCode(), seats: [null, null], names: ['', ''], moves: [], starter: 0, score: [0, 0, 0], socks: new Set(), touched: Date.now() };
+function newRoom(width) {
+  const r = { code: genCode(), width, seats: [null, null], names: ['', ''], moves: [], starter: 0, score: [0, 0, 0], socks: new Set(), touched: Date.now() };
   rebuild(r); rooms.set(r.code, r); return r;
 }
 const seatOf = ws => (ws.room ? ws.room.seats.indexOf(ws.pid) : -1);
 function stateFor(r, ws) {
   const online = [0, 1].map(i => !!r.seats[i] && [...r.socks].some(s => s.pid === r.seats[i]));
-  return { t: 'state', code: r.code, seat: seatOf(ws), moves: r.moves, starter: r.starter, score: r.score, names: r.names, taken: r.seats.map(Boolean), online };
+  return { t: 'state', code: r.code, width: r.width, seat: seatOf(ws), moves: r.moves, starter: r.starter, score: r.score, names: r.names, taken: r.seats.map(Boolean), online };
 }
 const send = (ws, m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
 function broadcast(r) { r.touched = Date.now(); for (const s of r.socks) send(s, stateFor(r, s)); }
@@ -109,17 +109,25 @@ wss.on('connection', ws => {
     if (--ws.budget < 0) return; // 简单限流：每秒最多 20 条
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'hello') { ws.pid = cleanId(m.pid); ws.name = cleanName(m.name); return; }
+    if (m.t === 'hello') {
+      ws.pid = cleanId(m.pid);
+      ws.name = cleanName(m.name);
+      ws.boardSizes = m.boardSizes === true;
+      return;
+    }
     if (!ws.pid) return;
     const r = ws.room, seat = seatOf(ws);
     switch (m.t) {
       case 'create':
         if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'full', msg: '服务器房间已满，请稍后再试。' });
-        return enterRoom(ws, newRoom());
+        return enterRoom(ws, newRoom(ws.boardSizes && m.width === 3 ? 3 : DEFAULT_WIDTH));
       case 'join': {
         const code = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
         const room = rooms.get(code);
         if (!room) return send(ws, { t: 'error', code: 'no_room', msg: `没有找到房间 ${code}。` });
+        if (room.width !== DEFAULT_WIDTH && !ws.boardSizes) {
+          return send(ws, { t: 'error', code: 'update_required', msg: '请刷新页面后加入 3×3 房间。' });
+        }
         return enterRoom(ws, room);
       }
       case 'name':
@@ -129,7 +137,7 @@ wss.on('connection', ws => {
       case 'move': {
         if (!r) return;
         const v = m.v;
-        if (seat < 0 || r.over !== null || turnOf(r) !== seat || !Number.isInteger(v) || v < 0 || v >= COLUMN_COUNT || r.h[v] >= HEIGHT) return send(ws, stateFor(r, ws));
+        if (seat < 0 || r.over !== null || turnOf(r) !== seat || !Number.isInteger(v) || v < 0 || v >= r.h.length || r.h[v] >= HEIGHT) return send(ws, stateFor(r, ws));
         play(r, v);
         if (r.over !== null) r.score[r.over < 0 ? 2 : r.over]++;
         return broadcast(r);

@@ -31,6 +31,8 @@ h1 span{color:var(--mute);font-weight:400;font-size:.5em;letter-spacing:0;margin
 .side{grid-area:side;display:flex;flex-direction:column;gap:28px}
 .sec{display:flex;flex-direction:column;gap:12px}
 .sec+.sec{border-top:1px solid var(--sep);padding-top:24px}
+#sizes button{min-height:44px}
+#sizes button:disabled{cursor:default}
 #pLobby,#pRoom{border-top:0;padding-top:0}
 .lbl{font-size:13px;color:var(--mute)}
 .status{display:flex;align-items:center;gap:14px}
@@ -88,7 +90,7 @@ details li{margin:4px 0}
 <body>
 <div class="app">
   <header>
-    <h1>立体四子棋<span>4 × 4 × 10</span></h1>
+    <h1>立体四子棋<span id="board-size">4 × 4 × 10</span></h1>
     <div class="score" aria-label="比分"><i class="dot" style="background:var(--red)"></i><span id="sr">0</span><span style="color:var(--mute);font-weight:400">:</span><span id="sb">0</span><i class="dot" style="background:var(--blue)"></i><small id="sd">平局 0</small></div>
   </header>
 
@@ -105,6 +107,11 @@ details li{margin:4px 0}
 
     <div class="sec">
       <div class="seg" role="group" aria-label="模式"><button id="mLocal" aria-pressed="true">同屏</button><button id="mNet" aria-pressed="false">联机</button></div>
+      <div class="lbl" id="size-label">棋盘尺寸</div>
+      <div class="seg" id="sizes" role="group" aria-labelledby="size-label">
+        <button type="button" id="size4" aria-pressed="true">4×4×10 · 四连胜</button>
+        <button type="button" id="size3" aria-pressed="false">3×3×10 · 三连胜</button>
+      </div>
       <div id="pLocal"><p class="note">两人在同一台设备上轮流下。</p></div>
       <div id="pLobby" class="sec" hidden>
         <div class="field"><input id="nick" maxlength="16" placeholder="你的昵称" autocomplete="nickname" aria-label="昵称"></div>
@@ -132,8 +139,8 @@ details li{margin:4px 0}
       <div class="row"><button class="btn" id="undo">撤销</button><button class="btn" id="reset">新局</button><button class="btn" id="view">视角</button></div>
       <details><summary>规则</summary><ul>
         <li>轮流从上方投入棋子，落到柱子最底的空位。</li>
-        <li>任意方向连成 4 颗同色棋子即胜：横、竖、前后、平面斜线、立体对角线，共 13 个方向。</li>
-        <li>160 格下满无人连成为平局。每局轮换先手。</li>
+        <li>任意方向连成 <span id="rule-line">4</span> 颗同色棋子即胜：横、竖、前后、平面斜线、立体对角线，共 13 个方向。</li>
+        <li><span id="rule-total">160</span> 格下满无人连成为平局。每局轮换先手。</li>
         <li>联机：一方创建房间，把链接发给朋友（微信里可直接点开），或让对方输入房间号。</li>
       </ul></details>
     </div>
@@ -144,8 +151,10 @@ details li{margin:4px 0}
 <script src="three.min.js"></script>
 <script>
 {
-const WIDTH=4, HEIGHT=10, WIN_LENGTH=4;
-const COLUMN_COUNT=WIDTH*WIDTH, CELL_COUNT=COLUMN_COUNT*HEIGHT;
+const HEIGHT=10, DEFAULT_WIDTH=4;
+let width=DEFAULT_WIDTH;
+const columnCount=()=>width*width;
+const cellCount=()=>columnCount()*HEIGHT;
 const NAMES=['红方','蓝方'], CV=['var(--red)','var(--blue)'];
 const PC=['#ff3b30','#0a84ff'];
 const $=id=>document.getElementById(id);
@@ -153,27 +162,27 @@ const DIRS=[];
 for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const f=a||b||c;if(f>0)DIRS.push([a,b,c]);}
 let S={moves:[],score:[0,0,0],starter:0,layers:HEIGHT};
 let board, heights, over=null, hover=null, meshes=[];
-const net={ws:null,open:false,retry:0,code:null,want:null,st:null,seat:-1,saved:null,pid:'',name:''};
+const net={ws:null,open:false,retry:0,code:null,want:null,st:null,seat:-1,localWidth:DEFAULT_WIDTH,pid:'',name:''};
 const online=()=>!!net.code;
 const cur=()=>(S.starter+S.moves.length)%2;
 const myTurn=()=>!online()||(net.open&&!!net.st&&net.seat===cur());
-const column=(x,z)=>x*WIDTH+z;
-const columnCoords=v=>[Math.floor(v/WIDTH),v%WIDTH];
-const validColumn=v=>Number.isInteger(v)&&v>=0&&v<COLUMN_COUNT;
+const column=(x,z)=>x*width+z;
+const columnCoords=v=>[Math.floor(v/width),v%width];
+const validColumn=v=>Number.isInteger(v)&&v>=0&&v<columnCount();
 const flat=()=>S.moves.map(([x,z])=>column(x,z));
 function clearBoard(){
-  board=Array.from({length:WIDTH},()=>Array.from({length:HEIGHT},()=>Array(WIDTH).fill(-1)));
-  heights=Array.from({length:WIDTH},()=>Array(WIDTH).fill(0));
+  board=Array.from({length:width},()=>Array.from({length:HEIGHT},()=>Array(width).fill(-1)));
+  heights=Array.from({length:width},()=>Array(width).fill(0));
   over=null;
 }
-function inB(x,y,z){return x>=0&&y>=0&&z>=0&&x<WIDTH&&y<HEIGHT&&z<WIDTH;}
+function inB(x,y,z){return x>=0&&y>=0&&z>=0&&x<width&&y<HEIGHT&&z<width;}
 function findWin(x,y,z){
   const p=board[x][y][z];
   for(const [dx,dy,dz] of DIRS){
     const cells=[[x,y,z]];
     for(let s=1;inB(x+dx*s,y+dy*s,z+dz*s)&&board[x+dx*s][y+dy*s][z+dz*s]===p;s++)cells.push([x+dx*s,y+dy*s,z+dz*s]);
     for(let s=1;inB(x-dx*s,y-dy*s,z-dz*s)&&board[x-dx*s][y-dy*s][z-dz*s]===p;s++)cells.unshift([x-dx*s,y-dy*s,z-dz*s]);
-    if(cells.length>=WIN_LENGTH)return cells;
+    if(cells.length>=width)return cells;
   }
   return null;
 }
@@ -182,7 +191,7 @@ function place(x,z,anim){
   board[x][y][z]=p;heights[x][z]++;S.moves.push([x,z]);
   const w=findWin(x,y,z);
   if(w)over={winner:p,cells:w};
-  else if(S.moves.length===CELL_COUNT)over={winner:-1,cells:[]};
+  else if(S.moves.length===cellCount())over={winner:-1,cells:[]};
   G&&G.add(x,y,z,p,anim);
   return over;
 }
@@ -224,12 +233,27 @@ function onReset(){
 
 /* ---------- UI ---------- */
 const grid=$('grid');
-grid.style.setProperty('--columns',WIDTH);
-grid.innerHTML=Array.from({length:COLUMN_COUNT},(_,i)=>{
-  const x=i%WIDTH, z=Math.floor(i/WIDTH);
-  return `<button class="cell" data-x="${x}" data-z="${z}" aria-label="第${z+1}行第${x+1}列"></button>`;
-}).join('');
-const cells=[...grid.children];
+let cells=[];
+function buildGrid(){
+  grid.style.setProperty('--columns',width);
+  grid.innerHTML=Array.from({length:columnCount()},(_,i)=>{
+    const x=i%width, z=Math.floor(i/width);
+    return `<button class="cell" data-x="${x}" data-z="${z}" aria-label="第${z+1}行第${x+1}列"></button>`;
+  }).join('');
+  cells=[...grid.children];
+}
+function setBoardWidth(value){
+  const changed=width!==value;
+  width=value;
+  hover=null;
+  if(changed||!cells.length)buildGrid();
+  if(changed&&G)G.buildFrame();
+  $('board-size').textContent=`${width} × ${width} × ${HEIGHT}`;
+  $('rule-line').textContent=width;
+  $('rule-total').textContent=cellCount();
+  for(const size of [4,3])$('size'+size).setAttribute('aria-pressed',String(size===width));
+  clearTimeout(armT);armT=0;$('reset').textContent='新局';
+}
 grid.addEventListener('click',e=>{const c=e.target.closest('.cell');if(c)drop(+c.dataset.x,+c.dataset.z);});
 grid.addEventListener('pointerover',e=>{const c=e.target.closest('.cell');if(c&&e.pointerType==='mouse'){hover={x:+c.dataset.x,z:+c.dataset.z};sync(true);}});
 grid.addEventListener('pointerleave',()=>{hover=null;sync(true);});
@@ -257,13 +281,13 @@ function sync(light){
   if(over){
     const w=over.winner<0?'平局':who(over.winner)==='你'?'你赢了':who(over.winner)+'获胜';
     $('tt').textContent=w;
-    $('ts').textContent=over.winner<0?`${CELL_COUNT} 格全部下满`:`第 ${n} 手连成 ${over.cells.length} 颗`;
+    $('ts').textContent=over.winner<0?`${cellCount()} 格全部下满`:`第 ${n} 手连成 ${over.cells.length} 颗`;
     $('bt').textContent=w;
     $('banner').hidden=false;
   }else{
     const nm=who(p);
     $('tt').textContent=online()?(nm==='你'?'轮到你':(net.seat<0?nm+'落子':'等待 '+nm)):nm+'落子';
-    $('ts').textContent=`第 ${n+1} 手 · 还剩 ${CELL_COUNT-n} 格`;
+    $('ts').textContent=`第 ${n+1} 手 · 还剩 ${cellCount()-n} 格`;
     $('banner').hidden=true;
   }
   $('again').hidden=online()&&net.seat<0;
@@ -287,21 +311,34 @@ function make3D(){
   scene.add(new T.HemisphereLight(0xffffff,0x9a9aa6,.75));
   const dl=new T.DirectionalLight(0xffffff,.75);dl.position.set(6,14,9);scene.add(dl);
   scene.add(new T.AmbientLight(0xffffff,.2));
-  const halfWidth=WIDTH/2, halfHeight=HEIGHT/2;
-  const P=i=>i-halfWidth+.5, Y=y=>y-halfHeight+.5;
+  const halfHeight=HEIGHT/2;
+  const P=i=>i-width/2+.5, Y=y=>y-halfHeight+.5;
   const baseMat=new T.MeshStandardMaterial({roughness:.9});
-  const base=new T.Mesh(new T.BoxGeometry(WIDTH+.6,.3,WIDTH+.6),baseMat);base.position.y=-halfHeight-.15;scene.add(base);
   const mk=o=>new T.LineBasicMaterial({transparent:true,opacity:o});
   const edgeM=mk(.5),poleM=mk(.12),floorM=mk(.45);
-  const edges=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(WIDTH,HEIGHT,WIDTH)),edgeM);scene.add(edges);
-  const pole=[],fl=[];
-  for(let x=0;x<WIDTH;x++)for(let z=0;z<WIDTH;z++)pole.push(P(x),-halfHeight,P(z),P(x),halfHeight,P(z));
-  for(let i=0;i<=WIDTH;i++){
-    const line=i-halfWidth, floorY=-halfHeight+.01;
-    fl.push(line,floorY,-halfWidth,line,floorY,halfWidth,-halfWidth,floorY,line,halfWidth,floorY,line);
-  }
+  const frame=new T.Group();
+  scene.add(frame);
   const lg=a=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3));return g;};
-  scene.add(new T.LineSegments(lg(pole),poleM));scene.add(new T.LineSegments(lg(fl),floorM));
+  function buildFrame(){
+    for(const object of [...frame.children]){
+      frame.remove(object);
+      object.geometry.dispose();
+    }
+    const halfWidth=width/2;
+    const base=new T.Mesh(new T.BoxGeometry(width+.6,.3,width+.6),baseMat);
+    base.position.y=-halfHeight-.15;
+    const box=new T.BoxGeometry(width,HEIGHT,width);
+    const edges=new T.LineSegments(new T.EdgesGeometry(box),edgeM);
+    box.dispose();
+    const pole=[],fl=[];
+    for(let x=0;x<width;x++)for(let z=0;z<width;z++)pole.push(P(x),-halfHeight,P(z),P(x),halfHeight,P(z));
+    for(let i=0;i<=width;i++){
+      const line=i-halfWidth, floorY=-halfHeight+.01;
+      fl.push(line,floorY,-halfWidth,line,floorY,halfWidth,-halfWidth,floorY,line,halfWidth,floorY,line);
+    }
+    frame.add(base,edges,new T.LineSegments(lg(pole),poleM),new T.LineSegments(lg(fl),floorM));
+  }
+  buildFrame();
   const probe=$('probe');
   const col=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color;};
   const theme=()=>{baseMat.color.set(col('--base'));[edgeM,poleM,floorM].forEach(m=>m.color.set(col('--grid')));};
@@ -330,8 +367,8 @@ function make3D(){
     const piece=rc.intersectObjects(meshes.filter(m=>m.userData.y<S.layers),false)[0];
     if(piece)return piece.object.userData;
     if(!rc.ray.intersectPlane(floor,point))return null;
-    const x=Math.floor(point.x+halfWidth), z=Math.floor(point.z+halfWidth);
-    return x>=0&&x<WIDTH&&z>=0&&z<WIDTH?{x,z}:null;
+    const x=Math.floor(point.x+width/2), z=Math.floor(point.z+width/2);
+    return x>=0&&x<width&&z>=0&&z<width?{x,z}:null;
   }
   const ptrs=new Map();let moved=0,pin0=0,r0=0;
   const dist=()=>{const [a,b]=[...ptrs.values()];return Math.hypot(a.x-b.x,a.y-b.y)||1;};
@@ -359,6 +396,7 @@ function make3D(){
 
   const falling=new Set();
   const api={
+    buildFrame,
     add(x,y,z,p,anim){
       const m=new T.Mesh(ballG,new T.MeshStandardMaterial({color:PC[p],roughness:.3,metalness:.06,transparent:true}));
       const ty=Y(y);m.position.set(P(x),anim?halfHeight+1.2:ty,P(z));m.userData={x,y,z,ty,vy:0};
@@ -381,7 +419,7 @@ function make3D(){
       winLine.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),vb.clone().sub(va).normalize());
       winLine.renderOrder=10;scene.add(winLine);
     },
-    unwin(){meshes.forEach(m=>{if(m.userData.win){m.userData.win=0;m.scale.setScalar(1);m.material.emissive.set(0x000000);}});if(winLine){scene.remove(winLine);winLine.geometry.dispose();winLine=null;}},
+    unwin(){meshes.forEach(m=>{if(m.userData.win){m.userData.win=0;m.scale.setScalar(1);m.material.emissive.set(0x000000);}});if(winLine){scene.remove(winLine);winLine.geometry.dispose();winLine.material.dispose();winLine=null;}},
     ghost(c,p){
       if(!c||heights[c.x][c.z]>=HEIGHT){ghost.visible=tube.visible=false;return;}
       ghostM.color.set(PC[p]);tubeM.color.set(PC[p]);
@@ -407,9 +445,25 @@ try{if(window.THREE)G=make3D();else throw 0;}catch(e){G=null;$('stage').insertAd
 
 /* ---------- 本地存储（只是方便：刷新不丢本地棋局、记住昵称） ---------- */
 const store={get(k){try{return localStorage.getItem(k);}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}}};
-// 各尺寸的棋局分别保存。
-const LOCAL_GAME_KEY='c4-local-4x4x10';
-function saveLocal(){store.set(LOCAL_GAME_KEY,JSON.stringify({moves:flat(),score:S.score,starter:S.starter}));}
+// 保留旧的 4×4 棋局，并给另一种尺寸独立存档。
+const localGames=new Map();
+const gameKey=size=>`c4-local-${size}x${size}x${HEIGHT}`;
+function saveLocal(){
+  const game={moves:flat(),score:S.score.slice(),starter:S.starter};
+  localGames.set(width,game);
+  store.set(gameKey(width),JSON.stringify(game));
+}
+function loadLocal(size){
+  let saved=localGames.get(size);
+  if(!saved){
+    try{saved=JSON.parse(store.get(gameKey(size))||'null');}catch(_){}
+  }
+  setBoardWidth(size);
+  S.score=Array.isArray(saved?.score)?saved.score.slice():[0,0,0];
+  S.starter=saved?.starter===1?1:0;
+  replay(Array.isArray(saved?.moves)?saved.moves:[]);
+  sync();
+}
 function randId(){const a=new Uint8Array(12);(window.crypto||{}).getRandomValues?crypto.getRandomValues(a):a.forEach((_,i)=>a[i]=Math.random()*256);return 'p'+[...a].map(b=>b.toString(16).padStart(2,'0')).join('');}
 net.pid=store.get('c4-pid')||randId();store.set('c4-pid',net.pid);
 net.name=store.get('c4-name')||'';$('nick').value=net.name;
@@ -422,6 +476,7 @@ function setMode(m){
   $('mNet').setAttribute('aria-pressed',String(m!=='local'));
   $('pLocal').hidden=m!=='local';$('pLobby').hidden=m!=='lobby';$('pRoom').hidden=m!=='room';
   $('conn').hidden=m==='local'||net.open;
+  for(const size of [4,3])$('size'+size).disabled=m==='room';
 }
 function send(m){if(net.ws&&net.ws.readyState===1)net.ws.send(JSON.stringify(m));}
 function connect(){
@@ -430,7 +485,7 @@ function connect(){
   net.ws=ws;
   ws.onopen=()=>{
     net.open=true;net.retry=0;$('conn').hidden=true;
-    send({t:'hello',pid:net.pid,name:net.name});
+    send({t:'hello',pid:net.pid,name:net.name,boardSizes:true});
     const c=net.code||net.want;if(c)send({t:'join',code:c});
     sync();
   };
@@ -449,9 +504,9 @@ function connect(){
 }
 function onState(m){
   if(typeof m.code!=='string')return;
-  if(net.code!==m.code)enter(m.code);
+  if(net.code!==m.code)enter(m.code,m.width===3?3:DEFAULT_WIDTH);
   net.want=null;net.st=m;net.seat=m.seat===0||m.seat===1?m.seat:-1;
-  const M=Array.isArray(m.moves)?m.moves.filter(validColumn).slice(0,CELL_COUNT):[];
+  const M=Array.isArray(m.moves)?m.moves.filter(validColumn).slice(0,cellCount()):[];
   const st=m.starter===1?1:0,L=flat(),same=st===S.starter;
   if(!(same&&M.length===L.length&&M.every((v,i)=>v===L[i]))){
     const [x,z]=columnCoords(M[L.length]);
@@ -479,8 +534,12 @@ function renderRoom(){
   });
   rnote(net.seat<0?'房间已满，你在观战。':!(d.taken[0]&&d.taken[1])?'把上面的链接发给朋友，对方点开就能加入。':'');
 }
-function enter(code){
-  if(!online()){net.saved={moves:flat(),score:S.score.slice(),starter:S.starter};S.score=[0,0,0];replay([]);}
+function enter(code,size){
+  if(!online())net.localWidth=width;
+  setBoardWidth(size);
+  S.score=[0,0,0];
+  S.starter=0;
+  replay([]);
   net.code=code;net.st=null;net.seat=-1;
   try{history.replaceState(null,'','#room-'+code);}catch(e){}
   const link=location.origin+location.pathname+'#room-'+code;
@@ -493,8 +552,7 @@ function leave(toLocal){
   net.code=null;net.st=null;net.seat=-1;net.want=null;
   try{history.replaceState(null,'',location.pathname);}catch(e){}
   document.title='立体四子棋';
-  const sv=net.saved||{moves:[],score:[0,0,0],starter:0};net.saved=null;
-  S.starter=sv.starter;S.score=sv.score;replay(sv.moves);hover=null;sync();
+  loadLocal(net.localWidth);
   setMode(toLocal?'local':'lobby');
 }
 function saveName(){
@@ -507,7 +565,12 @@ $('nick').addEventListener('blur',saveName);
 $('mLocal').onclick=()=>{if(online())leave(true);else setMode('local');};
 $('mNet').onclick=()=>{if(!online()){setMode('lobby');connect();}};
 if(location.protocol==='file:')$('mNet').disabled=true;
-$('create').onclick=()=>{saveName();if(!net.open){connect();lnote('正在连接服务器，请稍候再点一次。');return;}lnote('正在创建…');send({t:'create'});};
+for(const size of [4,3])$('size'+size).onclick=()=>{
+  if(online()||width===size)return;
+  store.set('c4-size',String(size));
+  loadLocal(size);
+};
+$('create').onclick=()=>{saveName();if(!net.open){connect();lnote('正在连接服务器，请稍候再点一次。');return;}lnote('正在创建…');send({t:'create',width});};
 $('joinf').onsubmit=e=>{
   e.preventDefault();saveName();
   const c=$('code').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -524,13 +587,8 @@ $('copy').onclick=async()=>{
 };
 
 /* ---------- 启动 ---------- */
-try{
-  const d=JSON.parse(store.get(LOCAL_GAME_KEY)||'null');
-  if(d&&Array.isArray(d.moves)){
-    S.score=Array.isArray(d.score)?d.score:[0,0,0];S.starter=d.starter?1:0;replay(d.moves);
-  }else clearBoard();
-}catch(e){clearBoard();}
-setMode('local');sync();
+loadLocal(store.get('c4-size')==='3'?3:DEFAULT_WIDTH);
+setMode('local');
 const hm=(location.hash||'').match(/^#room-([A-Za-z0-9]{4})$/);
 if(hm&&location.protocol!=='file:'){net.want=hm[1].toUpperCase();setMode('lobby');lnote('正在加入房间 '+net.want+'…');connect();}
 }
