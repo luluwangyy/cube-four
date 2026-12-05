@@ -1,4 +1,4 @@
-// 立体五子棋 · 联机服务器
+// 立体四子棋 · 联机服务器
 // 同时提供静态网页（public/）和 WebSocket 实时对战（/ws）。
 // 启动：npm install && npm start   默认端口 3000，可用环境变量 PORT 修改。
 const http = require('http');
@@ -11,8 +11,11 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const MAX_ROOMS = 5000;
 const ROOM_TTL = 24 * 3600 * 1000; // 无人连接且 24 小时没动静的房间会被清理
-const N = 8;
-const WIN_LENGTH = 5;
+const WIDTH = 4;
+const HEIGHT = 10;
+const COLUMN_COUNT = WIDTH * WIDTH;
+const CELL_COUNT = COLUMN_COUNT * HEIGHT;
+const WIN_LENGTH = 4;
 
 /* ---------- 静态文件 ---------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
@@ -36,8 +39,8 @@ const server = http.createServer((req, res) => {
 /* ---------- 棋局逻辑（服务器是裁判，客户端只能请求落子） ---------- */
 const DIRS = [];
 for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const f = a || b || c; if (f > 0) DIRS.push([a, b, c]); }
-const idx = (x, y, z) => (x * N + y) * N + z;
-const inB = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < N && y < N && z < N;
+const idx = (x, y, z) => (x * WIDTH + z) * HEIGHT + y;
+const inB = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < WIDTH && y < HEIGHT && z < WIDTH;
 const turnOf = r => (r.starter + r.moves.length) % 2;
 
 function isWin(r, x, y, z, p) {
@@ -50,14 +53,14 @@ function isWin(r, x, y, z, p) {
   return false;
 }
 function play(r, v) {
-  const x = v >> 3, z = v & 7, y = r.h[v], p = turnOf(r);
+  const x = Math.floor(v / WIDTH), z = v % WIDTH, y = r.h[v], p = turnOf(r);
   r.board[idx(x, y, z)] = p; r.h[v]++; r.moves.push(v);
   if (isWin(r, x, y, z, p)) r.over = p;
-  else if (r.moves.length === N * N * N) r.over = -1;
+  else if (r.moves.length === CELL_COUNT) r.over = -1;
 }
 function rebuild(r) {
   const ms = r.moves;
-  r.board = new Int8Array(N * N * N).fill(-1); r.h = new Uint8Array(N * N); r.over = null; r.moves = [];
+  r.board = new Int8Array(CELL_COUNT).fill(-1); r.h = new Uint8Array(COLUMN_COUNT); r.over = null; r.moves = [];
   for (const v of ms) play(r, v);
 }
 
@@ -126,7 +129,7 @@ wss.on('connection', ws => {
       case 'move': {
         if (!r) return;
         const v = m.v;
-        if (seat < 0 || r.over !== null || turnOf(r) !== seat || !Number.isInteger(v) || v < 0 || v >= 64 || r.h[v] >= N) return send(ws, stateFor(r, ws));
+        if (seat < 0 || r.over !== null || turnOf(r) !== seat || !Number.isInteger(v) || v < 0 || v >= COLUMN_COUNT || r.h[v] >= HEIGHT) return send(ws, stateFor(r, ws));
         play(r, v);
         if (r.over !== null) r.score[r.over < 0 ? 2 : r.over]++;
         return broadcast(r);
@@ -159,4 +162,4 @@ setInterval(() => { // 清理长时间无人的房间
   for (const [c, r] of rooms) if (!r.socks.size && now - r.touched > ROOM_TTL) rooms.delete(c);
 }, 10 * 60 * 1000);
 
-server.listen(PORT, () => console.log(`立体五子棋已启动： http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`立体四子棋已启动： http://localhost:${PORT}`));
